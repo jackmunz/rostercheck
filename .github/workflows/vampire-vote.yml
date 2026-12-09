@@ -1,0 +1,59 @@
+name: Vampire Vote
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'What to do'
+        required: true
+        default: 'open (dry run)'
+        type: choice
+        options:
+          - 'open (dry run)'
+          - 'open (for real)'
+          - 'close / reveal now'
+      standings_league_id:
+        description: 'Optional: override which Sleeper league_id to pull standings from (blank = auto-detect)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  vampire-vote:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install --no-audit --no-fund
+
+      - name: Open vote (dry run)
+        if: ${{ github.event.inputs.action == 'open (dry run)' }}
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          EMAIL_USER: ${{ secrets.EMAIL_USER }}
+          EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+          VOTER_EMAILS: ${{ secrets.VOTER_EMAILS }}
+          DRY_RUN: 'true'
+          STANDINGS_LEAGUE_ID: ${{ github.event.inputs.standings_league_id }}
+        run: node scripts/open-vote.js
+
+      - name: Open vote (for real)
+        if: ${{ github.event.inputs.action == 'open (for real)' }}
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          EMAIL_USER: ${{ secrets.EMAIL_USER }}
+          EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+          VOTER_EMAILS: ${{ secrets.VOTER_EMAILS }}
+          DRY_RUN: 'false'
+          STANDINGS_LEAGUE_ID: ${{ github.event.inputs.standings_league_id }}
+        run: node scripts/open-vote.js
+
+      - name: Close / reveal now
+        if: ${{ github.event.inputs.action == 'close / reveal now' }}
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/close-vote.js
