@@ -3,7 +3,12 @@ name: Daily Roster Check
 on:
   schedule:
     - cron: '0 13 * * *'
-  workflow_dispatch: {}
+  workflow_dispatch: 
+    inputs:
+      force_test:
+        description: 'Send a test email even if there are no violations'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -28,6 +33,7 @@ jobs:
 
       - name: Run rule check and email if violations found
         env:
+          FORCE_TEST: ${{ github.event.inputs.force_test }}
           EMAIL_USER: ${{ secrets.EMAIL_USER }}
           EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
