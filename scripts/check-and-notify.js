@@ -59,7 +59,7 @@ async function main() {
     ? (report.summary.violation > 0 || report.summary.review > 0)
     : report.summary.violation > 0;
 
-  if (!shouldNotify) {
+  if (!shouldNotify && process.env.FORCE_TEST !=='true') {
     console.log('No violations to report today - no email sent.');
     return;
   }
