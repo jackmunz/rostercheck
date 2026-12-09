@@ -1,0 +1,72 @@
+{
+  "leagueName": "Vampire Dynasty",
+  "season": "2026",
+  "generatedAt": "2026-12-09T22:25:10.881Z",
+  "summary": {
+    "ok": 12,
+    "review": 0,
+    "violation": 0
+  },
+  "teams": [
+    {
+      "teamName": "The Daywalkers",
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "teamName": "Death Dealer",
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "teamName": "El Chupacabra",
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "teamName": "Jackie Daytona",
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "teamName": "Frost Bitten",
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "teamName": "ShadyNasties",
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "teamName": "Nix 4 Six 🕡",
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "teamName": "KDickson10",
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "teamName": "BotsBrown",
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "teamName": "Bite Sized Ballers",
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "teamName": "The Count",
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "teamName": "Johnnythegingerboy",
+      "status": "ok",
+      "issues": []
+    }
+  ]
+}
