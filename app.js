@@ -29,17 +29,25 @@ const LS_KEYS = {
 // and strips the token out of the visible URL/history so it isn't left sitting
 // in the address bar for someone looking over your shoulder. A device that has
 // never matched the token, or is visiting the plain URL, stays a read-only viewer.
-async function checkAdminAccess() {
+// Fetched once at boot and reused for both the admin-token check and the
+// Vampire Vote tab's Supabase URL/anon key - both are public, non-secret
+// values safe to ship in a client-side fetch.
+async function loadAppConfig() {
+  try {
+    const res = await fetch('config.json', { cache: 'no-store' });
+    return res.ok ? await res.json() : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+async function checkAdminAccess(appConfig) {
   const params = new URLSearchParams(window.location.search);
   const urlToken = params.get('admin');
   if (urlToken) {
-    try {
-      const res = await fetch('config.json', { cache: 'no-store' });
-      const config = res.ok ? await res.json() : {};
-      if (config.adminToken && urlToken === config.adminToken) {
-        localStorage.setItem(ADMIN_LS_KEY, 'true');
-      }
-    } catch (e) { /* config.json not reachable - leave admin status as whatever it already was */ }
+    if (appConfig.adminToken && urlToken === appConfig.adminToken) {
+      localStorage.setItem(ADMIN_LS_KEY, 'true');
+    }
     params.delete('admin');
     const rest = params.toString();
     const newUrl = window.location.pathname + (rest ? '?' + rest : '') + window.location.hash;
@@ -100,6 +108,8 @@ const state = {
   snapshotSummary: {},
   snapshotAvailable: false,
   teamNameByRosterId: {},
+  appConfig: {},
+  vampireVote: null,
   lastSynced: null,
   loading: false,
   error: null,
@@ -230,6 +240,7 @@ async function loadLeague(leagueId, { forcePlayers = false } = {}) {
 // ---------------- Rendering ----------------
 
 const root = document.getElementById('app');
+let activeTab = 'roster-check'; // 'roster-check' | 'vampire-vote'
 let expandedPlayer = null; // {rosterId, pos, playerId}
 let settingsOpen = false;
 let aboutOpen = false;
@@ -553,7 +564,7 @@ function generatePdfReport() {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(20);
   doc.setTextColor(...COLOR.accent);
-  doc.text('RosterCheck', marginX, y);
+  doc.text('Vampire League', marginX, y);
   y += 20;
   doc.setFontSize(13);
   doc.setTextColor(...COLOR.text);
@@ -719,27 +730,36 @@ function render() {
     return;
   }
 
-  root.innerHTML = `
-    ${renderHeader()}
-    <div class="container">
+  const tabContent = activeTab === 'vampire-vote' ? renderVampireVoteTab() : `
       ${renderSettings()}
       ${renderSummary()}
       ${state.results.map(renderRosterCard).join('')}
       ${renderAbout()}
+  `;
+
+  root.innerHTML = `
+    ${renderHeader()}
+    <div class="container">
+      ${tabContent}
     </div>
   `;
   bindGlobalActions();
+}
+
+function violationCount() {
+  return state.results.filter(r => rosterStatus(r) === 'violation').length;
 }
 
 function renderHeader() {
   const leagueName = state.league ? state.league.name : '';
   const season = state.league ? state.league.season : '';
   const syncedStr = state.lastSynced ? `Synced ${state.lastSynced.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '';
+  const vCount = violationCount();
   return `
     <header class="app-header">
       <div class="container">
         <div class="header-row">
-          <h1 class="app-title">Roster<span class="accent-dot">Check</span>${state.isAdmin ? '<span class="admin-badge">Admin</span>' : ''}</h1>
+          <h1 class="app-title">Vampire<span class="accent-dot">League</span>${state.isAdmin ? '<span class="admin-badge">Admin</span>' : ''}</h1>
           ${state.isAdmin ? '<button class="icon-btn" data-action="toggle-settings">\u2699</button>' : ''}
         </div>
         <div class="league-sub">
@@ -747,8 +767,188 @@ function renderHeader() {
           ${syncedStr ? `<span>${syncedStr}</span>` : ''}
           <button class="sync-btn" data-action="sync">Sync now</button>
         </div>
+        <div class="tab-bar">
+          <button class="tab-btn ${activeTab === 'roster-check' ? 'active' : ''}" data-action="switch-tab" data-tab="roster-check">
+            Roster Check${vCount > 0 ? `<span class="tab-badge">${vCount}</span>` : ''}
+          </button>
+          <button class="tab-btn ${activeTab === 'vampire-vote' ? 'active' : ''}" data-action="switch-tab" data-tab="vampire-vote">
+            Vampire Vote
+          </button>
+        </div>
       </div>
     </header>
+  `;
+}
+
+let vampireVoteLoadStarted = false;
+let voteFormState = {
+  step: 'select-team', // 'select-team' | 'choose' | 'submitted'
+  rosterId: null,
+  code: '',
+  options: [],
+  chosenRosterId: null,
+  error: null,
+  busy: false,
+};
+
+function supabaseConfigured() {
+  const cfg = state.appConfig || {};
+  return !!(cfg.supabaseUrl && !cfg.supabaseUrl.startsWith('REPLACE') &&
+            cfg.supabaseAnonKey && !cfg.supabaseAnonKey.startsWith('REPLACE'));
+}
+
+function supabaseHeaders() {
+  const cfg = state.appConfig;
+  return { apikey: cfg.supabaseAnonKey, Authorization: `Bearer ${cfg.supabaseAnonKey}` };
+}
+
+async function loadVampireVoteData() {
+  if (!supabaseConfigured()) {
+    state.vampireVote = { configured: false };
+    render();
+    return;
+  }
+  try {
+    const cfg = state.appConfig;
+    const res = await fetch(
+      `${cfg.supabaseUrl}/rest/v1/vote_rounds?select=*&order=opened_at.desc&limit=1`,
+      { headers: supabaseHeaders() }
+    );
+    if (!res.ok) throw new Error('bad response');
+    const rows = await res.json();
+    const round = rows[0] || null;
+
+    if (!round) {
+      state.vampireVote = { configured: true, round: null };
+    } else if (round.status === 'revealed') {
+      const votesRes = await fetch(
+        `${cfg.supabaseUrl}/rest/v1/votes?round_id=eq.${round.id}&select=voter_roster_id,voted_for_roster_id`,
+        { headers: supabaseHeaders() }
+      );
+      const votes = votesRes.ok ? await votesRes.json() : [];
+      state.vampireVote = { configured: true, round, votes };
+    } else {
+      state.vampireVote = { configured: true, round };
+    }
+  } catch (e) {
+    state.vampireVote = { configured: true, error: 'Could not reach the voting service. Check your connection and try again.' };
+  }
+  render();
+}
+
+function renderVampireVoteTab() {
+  const vv = state.vampireVote;
+  if (!vv) {
+    if (!vampireVoteLoadStarted) {
+      vampireVoteLoadStarted = true;
+      // Deferred to a microtask so it always runs AFTER the current render()
+      // call finishes assigning root.innerHTML - calling it inline can resolve
+      // synchronously (the "not configured" branch hits no real await) and
+      // trigger a nested render() that the outer one would then clobber.
+      Promise.resolve().then(() => loadVampireVoteData());
+    }
+    return `<div class="vote-placeholder">Loading\u2026</div>`;
+  }
+  if (!vv.configured) {
+    return `<div class="vote-placeholder">Vampire Vote hasn't been set up for this league yet.</div>`;
+  }
+  if (vv.error) {
+    return `
+      <div class="error-box">${escapeHtml(vv.error)}</div>
+      <button class="secondary" data-action="reload-vote">Retry</button>
+    `;
+  }
+  if (!vv.round) {
+    return `<div class="vote-placeholder">No vote is currently open. Check back during the offseason.</div>`;
+  }
+  if (vv.round.status === 'revealed') {
+    return renderVoteResults(vv);
+  }
+  return renderVoteForm();
+}
+
+function renderVoteForm() {
+  const teamOptions = state.rosters
+    .map(r => `<option value="${r.roster_id}" ${voteFormState.rosterId === String(r.roster_id) ? 'selected' : ''}>${escapeHtml(teamName(r))}</option>`)
+    .join('');
+
+  if (voteFormState.step === 'submitted') {
+    return `
+      <div class="vote-card">
+        <p class="vote-success">Your vote has been recorded. Thanks for voting - results will be visible here once everyone has voted.</p>
+      </div>
+    `;
+  }
+
+  if (voteFormState.step === 'choose') {
+    const optionButtons = voteFormState.options.map(o => `
+      <button class="vote-option-btn ${voteFormState.chosenRosterId === o.roster_id ? 'selected' : ''}" data-action="vv-choose" data-roster-id="${o.roster_id}">
+        ${escapeHtml(o.team_name)}
+      </button>
+    `).join('');
+    return `
+      <div class="vote-card">
+        <h3>Who's the Vampire?</h3>
+        <p class="vote-sub">Pick the roster you think had the worst season. Your vote is final once submitted.</p>
+        <div class="vote-options">${optionButtons}</div>
+        ${voteFormState.error ? `<div class="error-box">${escapeHtml(voteFormState.error)}</div>` : ''}
+        <button class="primary" data-action="vv-submit" ${!voteFormState.chosenRosterId || voteFormState.busy ? 'disabled' : ''}>
+          ${voteFormState.busy ? 'Submitting\u2026' : 'Submit vote (final)'}
+        </button>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="vote-card">
+      <h3>Vampire Vote</h3>
+      <p class="vote-sub">Select your team and enter the one-time code emailed to you.</p>
+      <label class="field-label">Your team</label>
+      <select id="vote-team-select">${teamOptions}</select>
+      <label class="field-label">Code</label>
+      <input type="text" id="vote-code-input" value="${escapeHtml(voteFormState.code)}" placeholder="e.g. XWK3E8E" autocapitalize="characters" />
+      ${voteFormState.error ? `<div class="error-box">${escapeHtml(voteFormState.error)}</div>` : ''}
+      <button class="primary" data-action="vv-verify-code" ${voteFormState.busy ? 'disabled' : ''}>
+        ${voteFormState.busy ? 'Checking\u2026' : 'Verify code'}
+      </button>
+    </div>
+  `;
+}
+
+function renderVoteResults(vv) {
+  const tally = {};
+  for (const v of vv.votes) tally[v.voted_for_roster_id] = (tally[v.voted_for_roster_id] || 0) + 1;
+  const tallyRows = (vv.round.bottom_four || [])
+    .map(t => ({ ...t, count: tally[t.roster_id] || 0 }))
+    .sort((a, b) => b.count - a.count);
+  const winner = tallyRows[0];
+
+  const tallyHtml = tallyRows.map(t => `
+    <div class="player-row">
+      <span>${escapeHtml(t.team_name)}</span>
+      <span class="player-status violation">${t.count} vote${t.count === 1 ? '' : 's'}</span>
+    </div>
+  `).join('');
+
+  const detailHtml = vv.votes.map(v => {
+    const voterName = state.teamNameByRosterId[v.voter_roster_id] || `Roster ${v.voter_roster_id}`;
+    const choiceName = state.teamNameByRosterId[v.voted_for_roster_id] || `Roster ${v.voted_for_roster_id}`;
+    return `
+      <div class="player-row">
+        <span>${escapeHtml(voterName)}</span>
+        <span class="player-tag">voted for ${escapeHtml(choiceName)}</span>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="vote-card">
+      <h3>${winner ? escapeHtml(winner.team_name) + ' is this year\u2019s Vampire' : 'Results'}</h3>
+      <p class="vote-sub">Season ${escapeHtml(vv.round.season)} \u00b7 ${vv.votes.length} vote(s) cast</p>
+      <div class="player-list">${tallyHtml}</div>
+      <h4 style="margin-top:16px;">Who voted for whom</h4>
+      <div class="player-list">${detailHtml || '<div class="player-tag" style="padding:4px 2px;">No votes recorded.</div>'}</div>
+    </div>
   `;
 }
 
@@ -768,7 +968,7 @@ function bindGlobalActions() {
   });
 }
 
-function onAction(e) {
+async function onAction(e) {
   const el = e.currentTarget;
   const action = el.getAttribute('data-action');
   const ADMIN_ONLY_ACTIONS = new Set([
@@ -777,7 +977,86 @@ function onAction(e) {
   ]);
   if (ADMIN_ONLY_ACTIONS.has(action) && !state.isAdmin) return; // defense in depth - these buttons aren't rendered for viewers anyway
 
-  if (action === 'toggle-settings') {
+  if (action === 'switch-tab') {
+    activeTab = el.getAttribute('data-tab');
+    render();
+  } else if (action === 'reload-vote') {
+    state.vampireVote = null;
+    vampireVoteLoadStarted = false;
+    render();
+  } else if (action === 'vv-verify-code') {
+    const teamSelect = document.getElementById('vote-team-select');
+    const codeInput = document.getElementById('vote-code-input');
+    const rosterId = teamSelect ? teamSelect.value : null;
+    const code = codeInput ? codeInput.value.trim() : '';
+    voteFormState.rosterId = rosterId;
+    voteFormState.code = code;
+    voteFormState.error = null;
+    if (!rosterId || !code) {
+      voteFormState.error = 'Select your team and enter your code.';
+      render();
+      return;
+    }
+    voteFormState.busy = true;
+    render();
+    try {
+      const cfg = state.appConfig;
+      const res = await fetch(`${cfg.supabaseUrl}/functions/v1/verify-code`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...supabaseHeaders() },
+        body: JSON.stringify({ roster_id: rosterId, code }),
+      });
+      const data = await res.json();
+      voteFormState.busy = false;
+      if (!data.ok) {
+        voteFormState.error = data.error || 'Could not verify code.';
+        render();
+        return;
+      }
+      voteFormState.options = data.options;
+      voteFormState.step = 'choose';
+      render();
+    } catch (err) {
+      voteFormState.busy = false;
+      voteFormState.error = 'Could not reach the voting service. Check your connection and try again.';
+      render();
+    }
+  } else if (action === 'vv-choose') {
+    voteFormState.chosenRosterId = el.getAttribute('data-roster-id');
+    voteFormState.error = null;
+    render();
+  } else if (action === 'vv-submit') {
+    if (!voteFormState.chosenRosterId) return;
+    voteFormState.busy = true;
+    voteFormState.error = null;
+    render();
+    try {
+      const cfg = state.appConfig;
+      const res = await fetch(`${cfg.supabaseUrl}/functions/v1/submit-vote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...supabaseHeaders() },
+        body: JSON.stringify({
+          roster_id: voteFormState.rosterId,
+          code: voteFormState.code,
+          voted_for_roster_id: voteFormState.chosenRosterId,
+        }),
+      });
+      const data = await res.json();
+      voteFormState.busy = false;
+      if (!data.ok) {
+        voteFormState.error = data.error || 'Could not submit vote.';
+        render();
+        return;
+      }
+      voteFormState.step = 'submitted';
+      render();
+    } catch (err) {
+      voteFormState.busy = false;
+      voteFormState.error = 'Could not reach the voting service. Check your connection and try again.';
+      render();
+    }
+  } else if (action === 'toggle-settings') {
+
     settingsOpen = !settingsOpen;
     render();
   } else if (action === 'download-pdf') {
@@ -849,6 +1128,7 @@ function onAction(e) {
 // ---------------- Boot ----------------
 
 (async function boot() {
-  state.isAdmin = await checkAdminAccess();
+  state.appConfig = await loadAppConfig();
+  state.isAdmin = await checkAdminAccess(state.appConfig);
   await loadLeague(state.leagueId);
 })();

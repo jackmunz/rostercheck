@@ -1,4 +1,10 @@
-# RosterCheck
+# Vampire League
+
+Two tabs: **Roster Check** (custom QB/TE and taxi-squad rule checking, with a red badge counting
+rosters currently in violation) and **Vampire Vote** (an offseason, one-vote-per-member vote on who
+the new Vampire is). Roster Check works on its own; Vampire Vote needs the extra setup below.
+
+## Roster Check
 
 A web app that checks a Sleeper fantasy league's rosters against custom rules
 Sleeper itself doesn't enforce:
@@ -108,6 +114,81 @@ supports daily Cron Jobs, paired with Vercel KV (free-tier Redis) instead of
 committing JSON files, and a transactional email API (e.g. Resend's free
 tier) instead of Gmail SMTP. More moving parts for the same result - happy to
 build that version instead if you'd prefer it.
+
+## Vampire Vote setup (one time)
+
+Vampire Vote needs a small live backend, because accepting a vote the moment someone taps Submit
+isn't something a static site can do on its own. It uses a free Supabase project plus the same
+Gmail account and GitHub Actions you already set up.
+
+**How it protects privacy:** member emails are never stored in Supabase, in this repo, or on the
+live site. They live only in a GitHub Actions secret (see step 4) and are used for the few seconds
+it takes to send the code emails. Supabase only ever sees a roster number, a random code, and votes.
+
+> **Do not put emails in `config.json`.** That file is served publicly by GitHub Pages
+> (`yoursite/config.json`), so anything in it can be read by anyone. Use the secret below.
+
+### 1. Create the Supabase project
+1. Sign up at supabase.com (free tier) and create a new project.
+2. **SQL Editor -> New query**, paste the contents of `supabase/migrations/001_vampire_vote.sql`, **Run**.
+3. **Project Settings -> API**: copy the **Project URL** and the **anon public** key.
+   Put both in `config.json` as `supabaseUrl` and `supabaseAnonKey`. These two are safe to be public.
+4. On the same page, copy the **service_role** key. **Never put this in `config.json` or anywhere public.**
+
+### 2. Deploy the two Edge Functions
+These do the code check and the vote submission server-side so they can't be bypassed from a browser.
+Install the Supabase CLI (supabase.com/docs/guides/cli), then from this folder:
+```
+supabase login
+supabase link --project-ref YOUR_PROJECT_REF
+supabase functions deploy verify-code
+supabase functions deploy submit-vote
+```
+(The project ref is the string in your Supabase project URL.) The service-role key and URL are
+injected into the functions automatically - nothing to configure.
+
+### 3. Add GitHub secret: `SUPABASE_SERVICE_ROLE_KEY`
+Repo -> **Settings -> Secrets and variables -> Actions -> New repository secret**, paste the
+service_role key from step 1. (`EMAIL_USER` / `EMAIL_PASS` from the daily-email setup are reused.)
+
+### 4. Add GitHub secret: `VOTER_EMAILS`
+Another repository secret. Its value is a JSON object mapping each roster number to that
+manager's email:
+```
+{"1":"alice@example.com","2":"bob@example.com","3":"carol@example.com"}
+```
+Roster numbers are Sleeper's `roster_id` values. The app doesn't display them, but the **dry run**
+(see "Opening a vote") lists every team next to its roster number, and it's safe to run before this
+secret exists - it will just show every team as "NO EMAIL CONFIGURED". Every roster in the league
+needs an entry.
+
+### Opening a vote (each offseason)
+Repo -> **Actions -> Vampire Vote -> Run workflow**.
+1. Choose **open (dry run)** first. It prints the full standings, the four lowest-ranked teams
+   (fewest wins, ties broken by lowest points scored), and where each code would be sent.
+   Nothing is created or emailed. If Sleeper has already rolled your league into a fresh 0-0 new
+   season, it automatically uses last season's standings and says so in the log. If it picked the
+   wrong season, re-run with the `standings_league_id` box filled in.
+2. If it looks right, run again with **open (for real)**. Each member gets a one-time code by email.
+   The run refuses to start if any roster has no email, because that member's code could never be
+   used and the vote would be stuck.
+3. Members open the **Vampire Vote** tab, pick their team, enter their code, then choose from the
+   four lowest-ranked teams (never their own). Votes are final.
+4. The moment every code is used, results reveal automatically to everyone: who got how many votes,
+   and who voted for whom. They stay visible until you open next year's vote.
+5. If someone never votes, run the workflow with **close / reveal now** to force the reveal.
+
+### Known limitations of Vampire Vote
+- **A lost code can't be resent by the app.** There's no self-serve "email me again" because that
+  would need a live email-sending service. The commissioner can look the code up in Supabase
+  (Table Editor -> `vote_tokens`) and pass it along privately.
+- **A voter who has been shown their choices but closes the page can come back and vote** with the
+  same code - the code is only used up on submit. But a submission that fails validation (for example
+  an invalid choice) still uses the code up.
+- **Results are hidden by the app and by database rules**, but this is a friendly league vote, not
+  a bank: don't treat it as resistant to a determined, technical attacker.
+- **Standings come from Sleeper's wins/points fields.** If your league ranks by something else
+  (e.g. a playoff finish), check the dry-run output before opening the vote.
 
 ## Sharing the app with your league
 

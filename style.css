@@ -316,6 +316,7 @@ button.secondary {
 .player-status.exception { color: var(--warn); }
 .player-status.violation { color: var(--danger); background: rgba(224,82,74,0.12); }
 .player-status.review { color: var(--warn); background: rgba(232,163,61,0.12); }
+.player-status.taxi { color: var(--chip); }
 
 .detail-panel {
   margin-top: 6px;
@@ -407,4 +408,35 @@ button.secondary {
   padding: 12px 14px;
   font-size: 13px;
   margin: 12px 0;
+}
+
+/* --- Tabs --- */
+.tab-bar { display: flex; gap: 4px; margin-top: 14px; border-bottom: 1px solid var(--line); }
+.tab-btn {
+  background: none; border: none; color: var(--text-dim);
+  font-family: var(--font-display); font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em;
+  padding: 10px 4px; margin-right: 20px; cursor: pointer; display: flex; align-items: center; gap: 6px;
+  border-bottom: 2px solid transparent; -webkit-tap-highlight-color: transparent;
+}
+.tab-btn.active { color: var(--text); border-bottom-color: var(--accent); }
+.tab-badge {
+  background: var(--danger); color: #1a0a08; font-family: var(--font-body); font-weight: 700;
+  font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 100px; min-width: 10px; text-align: center;
+}
+
+/* --- Vampire Vote --- */
+.vote-placeholder { padding: 60px 0; text-align: center; color: var(--text-dim); font-size: 14px; }
+.vote-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 16px; margin-top: 16px; }
+.vote-card h3 { font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.02em; font-size: 18px; margin: 0 0 4px 0; }
+.vote-sub { color: var(--text-dim); font-size: 13px; margin: 0 0 16px 0; }
+.vote-success { color: var(--accent); font-size: 15px; text-align: center; padding: 20px 0; }
+.vote-options { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.vote-option-btn {
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
+  border-radius: 10px; padding: 14px; font-size: 15px; text-align: left; cursor: pointer;
+}
+.vote-option-btn.selected { border-color: var(--accent); background: rgba(62,142,95,0.12); color: var(--accent); font-weight: 600; }
+select {
+  width: 100%; background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
+  border-radius: 10px; padding: 12px 14px; font-size: 15px; font-family: var(--font-body);
 }

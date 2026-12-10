@@ -1,7 +1,7 @@
 {
-  "name": "RosterCheck",
-  "short_name": "RosterCheck",
-  "description": "QB/TE roster limit compliance checker for Sleeper fantasy leagues",
+  "name": "Vampire League",
+  "short_name": "Vampire League",
+  "description": "Roster compliance checker and offseason Vampire Vote for a Sleeper fantasy league",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#10151b",
