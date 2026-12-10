@@ -4,6 +4,6 @@
   "weeksToScan": 18,
   "notifyOn": "violation",
   "adminToken": "fartblunt-taco-8789-chocolate",
-  "supabaseUrl": "https://hlifoxctqausetilpcog.supabase.co/rest/v1/",
+  "supabaseUrl": "https://hlifoxctqausetilpcog.supabase.co",
   "supabaseAnonKey": "sb_publishable_moG5O_MH27NPt-HQm0z5Ig_0qY4KiSO"
 }
