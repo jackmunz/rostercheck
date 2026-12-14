@@ -1,1 +1,22 @@
-[]
+[
+  {
+    "date": "2026-12-14",
+    "season": "2026",
+    "rosterEvents": {
+      "2": {
+        "date": "2026-12-14",
+        "moveCount": 1,
+        "events": [
+          {
+            "type": "promoted_active",
+            "player_id": "12489"
+          },
+          {
+            "type": "moved_to_taxi_from_active",
+            "player_id": "13305"
+          }
+        ]
+      }
+    }
+  }
+]
