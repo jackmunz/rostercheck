@@ -141,6 +141,7 @@ async function main() {
   let emailMap = {};
   try {
     emailMap = JSON.parse(process.env.VOTER_EMAILS || '{}');
+    for (const addr of Object.values(emailMap)) console.log(`::add-mask::${addr}`);
   } catch (e) {
     throw new Error('The VOTER_EMAILS secret is not valid JSON. Expected something like {"1":"a@x.com","2":"b@y.com"}.');
   }
